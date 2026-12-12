@@ -1,0 +1,10 @@
+packages:
+  - 'platform/core/*'
+  - 'platform/packages/*'
+  - 'platform/plugins/*'
+  - 'platform/themes/*'
+
+allowBuilds:
+  '@parcel/watcher': false
+  core-js-pure: false
+  esbuild: false
