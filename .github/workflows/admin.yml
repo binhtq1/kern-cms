@@ -71,6 +71,8 @@ jobs:
           extensions: pdo_sqlite, pdo_pgsql, mbstring, dom, fileinfo, intl, zip, gd, exif, bcmath
           coverage: none
           tools: composer:v2
+        env:
+          update: "true"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
