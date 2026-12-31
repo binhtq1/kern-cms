@@ -1,3 +1,4 @@
+import { BulkSelectionBar } from "@admin/components/bulk-selection-bar";
 import { DataTableToolbar } from "@admin/components/data-table-toolbar";
 import { TablePagination } from "@admin/components/table-pagination";
 import { useTableNavigation } from "@admin/hooks/use-table-navigation";
@@ -210,7 +211,17 @@ export default function Console({
         return action.method ? (
             <Button
                 key={index}
-                variant={action.destructive ? "destructive" : "outline"}
+                variant={
+                    action.destructive && !action.selection
+                        ? "destructive"
+                        : "outline"
+                }
+                className={
+                    action.destructive && action.selection
+                        ? "text-destructive hover:text-destructive"
+                        : undefined
+                }
+                size={action.selection ? "sm" : "default"}
                 disabled={action.disabled || busy}
                 loading={busy && runningAction === action && !pending}
                 onClick={() => {
@@ -414,35 +425,6 @@ export default function Console({
                                 )}
                             </DataTableToolbar>
                         )}
-                        {bulkDelete && selectedRows.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-3 border-b p-4">
-                                <span role="status" className="text-sm">
-                                    {t(":count selected", {
-                                        count: selectedRows.length,
-                                    })}
-                                </span>
-                                {actionButton(
-                                    {
-                                        label: t("Delete selected"),
-                                        url: bulkDelete.url,
-                                        method: "delete",
-                                        selection: true,
-                                        destructive: true,
-                                        confirm: t(
-                                            "Delete the selected logs permanently?",
-                                        ),
-                                    },
-                                    0,
-                                )}
-                                <Button
-                                    variant="ghost"
-                                    disabled={busy}
-                                    onClick={() => setSelectedRows([])}
-                                >
-                                    {t("Clear selection")}
-                                </Button>
-                            </div>
-                        )}
                         <div className="overflow-x-auto">
                             <Table className="w-full text-left text-sm">
                                 <TableHeader className="border-b bg-muted/40">
@@ -453,6 +435,7 @@ export default function Console({
                                                     aria-label={t(
                                                         "Select all rows on this page",
                                                     )}
+                                                    data-bulk-select-all
                                                     disabled={
                                                         busy || !rows.length
                                                     }
@@ -686,6 +669,27 @@ export default function Console({
                                     )
                                 }
                             />
+                        )}
+                        {bulkDelete && (
+                            <BulkSelectionBar
+                                count={selectedRows.length}
+                                busy={busy}
+                                onClear={() => setSelectedRows([])}
+                            >
+                                {actionButton(
+                                    {
+                                        label: t("Delete selected"),
+                                        url: bulkDelete.url,
+                                        method: "delete",
+                                        selection: true,
+                                        destructive: true,
+                                        confirm: t(
+                                            "Delete the selected logs permanently?",
+                                        ),
+                                    },
+                                    0,
+                                )}
+                            </BulkSelectionBar>
                         )}
                     </Card>
                 )}

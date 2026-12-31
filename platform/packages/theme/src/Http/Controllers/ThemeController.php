@@ -58,7 +58,11 @@ class ThemeController extends BaseController
                 'version' => $theme['version'] ?? '', 'author' => $theme['author'] ?? '', 'inherit' => $theme['inherit'] ?? null,
                 'screenshot' => Theme::getThemeScreenshot($slug), 'active' => Theme::getThemeName() === $slug,
             ])->values()->all(),
-            'urls' => ['activate' => route('theme.active'), 'remove' => route('theme.remove')],
+            'urls' => [
+                'activate' => route('theme.active'),
+                'remove' => route('theme.remove'),
+                'options' => request()->user()->hasPermission('theme.options') ? route('theme.options') : null,
+            ],
             'permissions' => ['activate' => request()->user()->hasPermission('theme.activate'), 'remove' => request()->user()->hasPermission('theme.remove')],
         ]);
     }

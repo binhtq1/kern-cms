@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Kern\Media\Facades\RvMedia;
 use Kern\Media\Models\MediaFile;
 use Kern\Media\Models\MediaFolder;
@@ -152,16 +153,17 @@ class AdminRemainingOperationsAcceptanceTest extends TestCase
         $this->assertSame('original', Storage::get($file->url));
     }
 
-    private function fixturePlugin(): void
+    private function fixturePlugin(string $plugin = 'acceptance-fixture', array $requires = []): void
     {
-        File::ensureDirectoryExists(plugin_path('acceptance-fixture/src/Providers'));
-        File::ensureDirectoryExists(plugin_path('acceptance-fixture/public'));
-        File::put(plugin_path('acceptance-fixture/plugin.json'), json_encode([
-            'id' => 'test/acceptance-fixture', 'name' => 'Acceptance fixture', 'namespace' => 'Acceptance\\FixturePlugin\\',
-            'provider' => 'Acceptance\\FixturePlugin\\Providers\\ServiceProvider', 'version' => '1.0.0', 'description' => 'Isolated fixture', 'author' => 'Test', 'url' => '',
+        $namespace = 'Acceptance\\Plugin'.Str::studly($plugin).'\\';
+        File::ensureDirectoryExists(plugin_path($plugin.'/src/Providers'));
+        File::ensureDirectoryExists(plugin_path($plugin.'/public'));
+        File::put(plugin_path($plugin.'/plugin.json'), json_encode([
+            'id' => 'test/'.$plugin, 'name' => Str::headline($plugin), 'namespace' => $namespace,
+            'provider' => $namespace.'Providers\\ServiceProvider', 'version' => '1.0.0', 'description' => 'Isolated fixture', 'author' => 'Test', 'url' => '', 'require' => $requires,
         ]));
-        File::put(plugin_path('acceptance-fixture/src/Providers/ServiceProvider.php'), '<?php namespace Acceptance\\FixturePlugin\\Providers; class ServiceProvider extends \\Kern\\Base\\Supports\\ServiceProvider { use \\Kern\\Base\\Traits\\LoadAndPublishDataTrait; public function boot(): void { $this->setNamespace("plugins/acceptance-fixture"); } }');
-        File::put(plugin_path('acceptance-fixture/public/fixture.txt'), 'plugin asset');
+        File::put(plugin_path($plugin.'/src/Providers/ServiceProvider.php'), "<?php namespace {$namespace}Providers; class ServiceProvider extends \\Kern\\Base\\Supports\\ServiceProvider { use \\Kern\\Base\\Traits\\LoadAndPublishDataTrait; public function boot(): void { \$this->setNamespace('plugins/{$plugin}'); } }");
+        File::put(plugin_path($plugin.'/public/fixture.txt'), 'plugin asset');
         File::ensureDirectoryExists(plugin_path('unrelated'));
         File::put(plugin_path('unrelated/sentinel.txt'), 'keep');
         File::put(public_path('sentinel.txt'), 'keep public');
@@ -196,6 +198,124 @@ class AdminRemainingOperationsAcceptanceTest extends TestCase
         $this->assertTrue(File::exists(plugin_path('acceptance-fixture/plugin.json')));
         $this->assertNotContains('acceptance-fixture', get_active_plugins());
         $this->assertSame('keep', File::get(plugin_path('unrelated/sentinel.txt')));
+    }
+
+    public function test_bulk_plugins_apply_dependencies_and_report_partial_results(): void
+    {
+        $this->fixturePlugin('batch-base');
+        $this->fixturePlugin('batch-addon', ['test/batch-base']);
+        $this->fixturePlugin('batch-blocked', ['test/missing-plugin']);
+        $this->actingAs(UserFactory::new()->create(['permissions' => ['plugins.edit' => true]]));
+        $url = route('plugins.bulk');
+        $selection = ['batch-addon', 'batch-blocked', 'batch-base'];
+
+        $this->postJson($url, ['action' => 'activate', 'plugins' => $selection])
+            ->assertOk()
+            ->assertJsonPath('data.0', ['id' => 'batch-addon', 'status' => 'completed', 'active' => true, 'installed' => true])
+            ->assertJsonPath('data.1.status', 'failed')
+            ->assertJsonPath('data.1.active', false)
+            ->assertJsonPath('data.2.status', 'completed');
+        $this->assertSame(['batch-base', 'batch-addon'], get_active_plugins());
+
+        $this->postJson($url, ['action' => 'activate', 'plugins' => ['batch-addon']])
+            ->assertOk()->assertJsonPath('data.0.status', 'skipped');
+        $this->postJson($url, ['action' => 'deactivate', 'plugins' => ['batch-base']])
+            ->assertOk()->assertJsonPath('data.0.status', 'failed')->assertJsonPath('data.0.active', true);
+        $this->postJson($url, ['action' => 'deactivate', 'plugins' => ['batch-base', 'batch-addon']])
+            ->assertOk()->assertJsonPath('data.0.status', 'completed')->assertJsonPath('data.1.status', 'completed');
+        $this->assertSame([], get_active_plugins());
+    }
+
+    public function test_bulk_plugins_remove_only_inactive_targets_and_preserve_distinct_numeric_ids(): void
+    {
+        $this->fixturePlugin('1');
+        $this->fixturePlugin('01');
+        $this->fixturePlugin('batch-unselected');
+        $this->actingAs(UserFactory::new()->superUser()->create());
+        $this->postJson(route('plugins.bulk'), ['action' => 'activate', 'plugins' => ['01']])
+            ->assertOk()->assertJsonPath('data.0.status', 'completed');
+
+        $this->actingAs(UserFactory::new()->create(['permissions' => ['plugins.remove' => true]]));
+        $this->deleteJson(route('plugins.remove', '01'))->assertJsonPath('error', true);
+        $this->postJson(route('plugins.bulk'), ['action' => 'remove', 'plugins' => ['1', '01']])
+            ->assertOk()
+            ->assertJsonPath('data.0', ['id' => '1', 'status' => 'completed', 'active' => false, 'installed' => false])
+            ->assertJsonPath('data.1.status', 'failed')
+            ->assertJsonPath('data.1.active', true)
+            ->assertJsonPath('data.1.installed', true);
+        $this->assertDirectoryDoesNotExist(plugin_path('1'));
+        $this->assertFileExists(plugin_path('01/plugin.json'));
+        $this->assertFileExists(plugin_path('batch-unselected/plugin.json'));
+        $this->assertSame(['01'], get_active_plugins());
+    }
+
+    public function test_bulk_plugins_reject_forbidden_actions_invalid_selections_and_demo_changes(): void
+    {
+        $this->fixturePlugin();
+        $url = route('plugins.bulk');
+        $selection = ['plugins' => ['acceptance-fixture']];
+
+        $this->actingAs(UserFactory::new()->create(['permissions' => ['plugins.index' => true]]));
+        $this->postJson($url, ['action' => 'activate', ...$selection])->assertUnauthorized();
+        $this->actingAs(UserFactory::new()->create(['permissions' => ['plugins.edit' => true]]));
+        $this->postJson($url, ['action' => 'remove', ...$selection])->assertForbidden();
+        $this->actingAs(UserFactory::new()->create(['permissions' => ['plugins.remove' => true]]));
+        $this->postJson($url, ['action' => 'activate', ...$selection])->assertForbidden();
+        $this->postJson($url, ['action' => 'remove', 'plugins' => ['../unrelated']])->assertUnprocessable();
+        $this->postJson($url, ['action' => 'remove', 'plugins' => ['acceptance-fixture', 'acceptance-fixture']])->assertUnprocessable();
+
+        config(['core.base.general.demo_mode_enabled' => true]);
+        $this->postJson($url, ['action' => 'remove', ...$selection])->assertJsonPath('error', true);
+        $this->assertFileExists(plugin_path('acceptance-fixture/plugin.json'));
+        $this->assertSame([], get_active_plugins());
+    }
+
+    public function test_bulk_plugins_preserve_files_when_a_removal_hook_fails(): void
+    {
+        $this->fixturePlugin('batch-cleanup-error');
+        $this->fixturePlugin('batch-removable');
+        File::put(plugin_path('batch-cleanup-error/src/Plugin.php'), <<<'PHP'
+            <?php
+            namespace Acceptance\PluginBatchCleanupError;
+
+            class Plugin
+            {
+                public static function remove(): void
+                {
+                    throw new \RuntimeException('Fixture cleanup failed');
+                }
+            }
+            PHP);
+
+        $this->actingAs(UserFactory::new()->create(['permissions' => ['plugins.remove' => true]]));
+        $this->postJson(route('plugins.bulk'), ['action' => 'remove', 'plugins' => ['batch-cleanup-error', 'batch-removable']])
+            ->assertOk()
+            ->assertJsonPath('data.0.status', 'failed')
+            ->assertJsonPath('data.0.installed', true)
+            ->assertJsonPath('data.1.status', 'completed')
+            ->assertJsonPath('data.1.installed', false);
+        $this->assertFileExists(plugin_path('batch-cleanup-error/plugin.json'));
+        $this->assertDirectoryDoesNotExist(plugin_path('batch-removable'));
+    }
+
+    public function test_bulk_plugins_and_theme_activation_share_the_plugin_change_lock(): void
+    {
+        $this->fixturePlugin();
+        $this->actingAs(UserFactory::new()->superUser()->create());
+        $lock = fopen(storage_path('framework/kern-plugin-changes.lock'), 'c');
+        $this->assertTrue(flock($lock, LOCK_EX | LOCK_NB));
+
+        try {
+            $this->postJson(route('plugins.bulk'), ['action' => 'activate', 'plugins' => ['acceptance-fixture']])->assertConflict();
+            $this->putJson(route('plugins.change.status'), ['name' => 'acceptance-fixture'])->assertConflict();
+            $this->postJson(route('theme.active'), ['theme' => 'example'])->assertConflict();
+            $this->assertSame([], get_active_plugins());
+        } finally {
+            fclose($lock);
+        }
+
+        $this->postJson(route('plugins.bulk'), ['action' => 'activate', 'plugins' => ['acceptance-fixture']])
+            ->assertOk()->assertJsonPath('data.0.status', 'completed');
     }
 
     public function test_cloned_theme_switch_and_switch_back_preserve_options_content_assets_and_public_rendering(): void

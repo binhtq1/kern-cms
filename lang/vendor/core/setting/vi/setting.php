@@ -62,9 +62,9 @@ return [
         'light' => 'Light',
         'container_width' => [
             'title' => 'Container width',
-            'default' => 'Mặc định',
-            'large' => 'Large',
-            'full' => 'Full',
+            'default' => 'Tiêu chuẩn',
+            'large' => 'Rộng',
+            'full' => 'Toàn chiều rộng',
         ],
         'form' => [
             'admin_logo' => 'Admin logo',

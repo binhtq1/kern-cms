@@ -1,8 +1,7 @@
+import { RegisteredBulkChange } from "@admin/components/registered-table-controls";
 import { useTableNavigation } from "@admin/hooks/use-table-navigation";
-import {
-    RegisteredFilterEditor,
-    type RegisteredFilter,
-} from "@admin/components/registered-table-controls";
+import type { AdvancedFilterVisitOptions } from "@admin/components/advanced-table-filters";
+import type { RegisteredFilter } from "@admin/components/registered-table-controls";
 import { TablePagination } from "@admin/components/table-pagination";
 import { Button } from "@admin/components/ui/button";
 import { Card } from "@admin/components/ui/card";
@@ -12,7 +11,7 @@ import { tableActionUrl } from "@admin/lib/table-query";
 import { useAdminTranslation } from "@admin/lib/translate";
 import { adminQueryOptions } from "@admin/lib/utils";
 import { Link, router } from "@inertiajs/react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { AclBulkActions } from "./_components/acl-bulk";
 import { AclFilters } from "./_components/acl-filters";
 import { AclTable } from "./_components/acl-table";
@@ -72,32 +71,33 @@ export default function Index({
     const [error, setError] = useState("");
     const [bulkField, setBulkField] = useState("");
     const [bulkValue, setBulkValue] = useState("");
-    const [advanced, setAdvanced] = useState<RegisteredFilter[]>(
-        filters.advanced ?? [],
-    );
-    const [showFilters, setShowFilters] = useState(
-        Boolean(filters.advanced?.length),
-    );
-    const filterPanelId = useId();
     const selectable = items.data.filter(
         (row) => row.delete_url || row.can_status || row.can_change,
     );
-    const selectionContext = JSON.stringify(filters);
+    const selectionContext = JSON.stringify([
+        filters,
+        items.data.map((row) => row.id),
+    ]);
     useEffect(() => {
         setSelected([]);
         setBulkAction(null);
         setError("");
         setSearch(initial);
-        setAdvanced(filters.advanced ?? []);
-    }, [items.data, selectionContext, initial, filters.advanced]);
-    function visit(next: Record<string, string | number | RegisteredFilter[]>) {
+    }, [selectionContext, initial]);
+    function visit(
+        next: Record<string, string | number | RegisteredFilter[]>,
+        options: AdvancedFilterVisitOptions = {},
+    ) {
         tableGet(
             urls.index,
             { ...filters, search, ...next, page: 1 },
             {
                 ...adminQueryOptions,
                 preserveState: true,
-                onError: (errors) => setError(Object.values(errors).join(" ")),
+                ...options,
+                onError:
+                    options.onError ??
+                    ((errors) => setError(Object.values(errors).join(" "))),
             },
         );
     }
@@ -129,10 +129,10 @@ export default function Index({
                     search={search}
                     kind={kind}
                     filters={filters}
-                    filterPanelId={filterPanelId}
-                    setShowFilters={setShowFilters}
-                    showFilters={showFilters}
-                    setAdvanced={setAdvanced}
+                    filterFields={bulkFields}
+                    onApplyAdvanced={(advanced, options) =>
+                        visit({ advanced, search: initial }, options)
+                    }
                     tableTools={{
                         buttons: tableButtons,
                         columns,
@@ -144,34 +144,6 @@ export default function Index({
                         filters: { ...filters, search: initial },
                     }}
                 />
-                {selected.length > 0 && (
-                    <AclBulkActions
-                        selected={selected}
-                        canStatus={canStatus}
-                        busy={busy}
-                        items={items}
-                        setError={setError}
-                        setBulkAction={setBulkAction}
-                        bulkFields={bulkFields}
-                        bulkField={bulkField}
-                        bulkValue={bulkValue}
-                        setBulkField={setBulkField}
-                        setBulkValue={setBulkValue}
-                        setSelected={setSelected}
-                    />
-                )}
-                <div id={filterPanelId} hidden={!showFilters}>
-                    {showFilters && (
-                        <fieldset className="contents" disabled={filtering}>
-                            <RegisteredFilterEditor
-                                fields={bulkFields}
-                                value={advanced}
-                                onChange={setAdvanced}
-                                onApply={() => visit({ advanced })}
-                            />
-                        </fieldset>
-                    )}
-                </div>
                 {error && !bulkAction && (
                     <p role="alert" className="p-4 text-sm text-destructive">
                         {error}
@@ -211,6 +183,23 @@ export default function Index({
                         )
                     }
                 />
+                {selected.length > 0 && (
+                    <AclBulkActions
+                        selected={selected}
+                        canStatus={canStatus}
+                        busy={busy}
+                        rows={items.data}
+                        canChange={bulkFields.some(
+                            (field) =>
+                                field.editable && field.name !== "status",
+                        )}
+                        onAction={(action) => {
+                            setError("");
+                            setBulkAction(action);
+                        }}
+                        onClear={() => setSelected([])}
+                    />
+                )}
             </Card>
             <Dialog
                 open={!!bulkAction}
@@ -229,6 +218,18 @@ export default function Index({
                     {selected.length} {t("selected")}.{" "}
                     {t("Please confirm this action.")}
                 </p>
+                {bulkAction === "change" && (
+                    <div className="mt-3 grid gap-2">
+                        <RegisteredBulkChange
+                            fields={bulkFields}
+                            name={bulkField}
+                            value={bulkValue}
+                            onNameChange={setBulkField}
+                            onValueChange={setBulkValue}
+                            busy={busy}
+                        />
+                    </div>
+                )}
                 {error && (
                     <p role="alert" className="mt-3 text-sm text-destructive">
                         {error}
@@ -247,6 +248,10 @@ export default function Index({
                             bulkAction === "delete" ? "destructive" : "default"
                         }
                         loading={busy}
+                        disabled={
+                            bulkAction === "change" &&
+                            (!bulkField || !bulkValue)
+                        }
                         onClick={() => {
                             setBusy(true);
                             setError("");

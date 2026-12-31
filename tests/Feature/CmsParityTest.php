@@ -20,6 +20,7 @@ use Kern\PluginManagement\PluginManifest;
 use Kern\PluginManagement\Services\PluginService;
 use Kern\RequestLog\Models\RequestLog;
 use Kern\Setting\Facades\Setting;
+use Kern\Setting\Supports\DatabaseSettingStore;
 use Kern\Theme\Providers\RouteServiceProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -37,6 +38,35 @@ class CmsParityTest extends TestCase
     {
         parent::setUp();
         config(['packages.installer.installer.enabled' => false]);
+    }
+
+    public function test_saving_settings_does_not_restore_stale_plugin_state_or_other_settings(): void
+    {
+        Setting::forceSet('activated_plugins', '[]')->set('parity.title', 'Original')->save();
+
+        $settingsRequest = new DatabaseSettingStore;
+        $pluginRequest = new DatabaseSettingStore;
+        $settingsRequest->load();
+        $pluginRequest->load();
+
+        $settingsRequest->set('parity.title', 'Updated')->save();
+        $pluginRequest->forceSet('activated_plugins', '["contact"]')->save();
+        $settingsRequest->set('parity.other', 'Saved')->save();
+
+        $this->assertDatabaseHas('settings', ['key' => 'activated_plugins', 'value' => '["contact"]']);
+        $this->assertDatabaseHas('settings', ['key' => 'parity.title', 'value' => 'Updated']);
+        $this->assertDatabaseHas('settings', ['key' => 'parity.other', 'value' => 'Saved']);
+    }
+
+    public function test_a_deleted_setting_can_be_saved_again_with_its_previous_value(): void
+    {
+        $store = new DatabaseSettingStore;
+        $store->set('parity.title', 'Original')->save();
+        $store->delete('parity.title');
+
+        $this->assertDatabaseMissing('settings', ['key' => 'parity.title']);
+        $store->set('parity.title', 'Original')->save();
+        $this->assertDatabaseHas('settings', ['key' => 'parity.title', 'value' => 'Original']);
     }
 
     public function test_plugin_manifest_does_not_load_a_different_plugin_with_the_same_count(): void

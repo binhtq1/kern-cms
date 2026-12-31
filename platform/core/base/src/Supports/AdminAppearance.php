@@ -78,7 +78,7 @@ class AdminAppearance
 
     public function getContainerWidth(): string
     {
-        return $this->getSetting('container_width', array_key_first($this->getContainerWidths()));
+        return $this->getSetting('container_width', 'container-fluid');
     }
 
     public function getContainerWidths(): array

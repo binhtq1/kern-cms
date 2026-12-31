@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Kern\Base\Facades\AdminHelper;
 use Kern\Base\Http\Middleware\HandleAdminInertiaRequests;
+use Kern\PluginManagement\Http\Middleware\LockPluginChanges;
 use Kern\Theme\Http\Controllers\ThemeController;
 use Kern\Theme\Http\Controllers\WebsiteTrackingSettingController;
 
@@ -11,7 +12,7 @@ Route::group([], function (): void {
         if (config('packages.theme.general.display_theme_manager_in_admin_panel', true)) {
             Route::group(['prefix' => 'theme', 'middleware' => HandleAdminInertiaRequests::class.':themes'], function (): void {
                 Route::get('all', [ThemeController::class, 'index'])->name('theme.index');
-                Route::post('active', [ThemeController::class, 'postActivateTheme'])->name('theme.active')->permission('theme.index')->middleware('preventDemo');
+                Route::post('active', [ThemeController::class, 'postActivateTheme'])->name('theme.active')->permission('theme.index')->middleware(['preventDemo', LockPluginChanges::class]);
                 Route::post('remove', [ThemeController::class, 'postRemoveTheme'])->name('theme.remove')->permission('theme.index')->middleware('preventDemo');
             });
         }

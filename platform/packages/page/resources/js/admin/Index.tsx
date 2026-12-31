@@ -1,10 +1,17 @@
-import { AdvancedFiltersButton } from "@admin/components/advanced-filters-button";
+import {
+    BulkEditAction,
+    BulkSelectionBar,
+} from "@admin/components/bulk-selection-bar";
+import {
+    AdvancedTableFilters,
+    type AdvancedFilterVisitOptions,
+} from "@admin/components/advanced-table-filters";
+import { Field } from "@admin/components/field";
 import { DataTableToolbar } from "@admin/components/data-table-toolbar";
 import type {
     RegisteredField,
     RegisteredFilter,
 } from "@admin/components/registered-table-controls";
-import { RegisteredFilterEditor } from "@admin/components/registered-table-controls";
 import { SearchInput } from "@admin/components/search-input";
 import { useTableNavigation } from "@admin/hooks/use-table-navigation";
 import { TablePagination } from "@admin/components/table-pagination";
@@ -53,7 +60,7 @@ import {
     X,
 } from "lucide-react";
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 type PageRow = {
     id: string;
     name: string;
@@ -125,32 +132,32 @@ export default function Index({
         () => setVisible(tableVisibility?.columns ?? {}),
         [tableVisibility],
     );
-    const [advanced, setAdvanced] = useState<RegisteredFilter[]>(
-        filters.advanced ?? [],
-    );
     const [search, setSearch] = useState(filters.search ?? "");
     const [selected, setSelected] = useState<RowSelectionState>({});
-    const [showFilters, setShowFilters] = useState(
-        Boolean(filters.advanced?.length),
-    );
-    const filterPanelId = useId();
 
     const [deleteTarget, setDeleteTarget] = useState<PageRow | "bulk" | null>(
         null,
     );
-    const selectionContext = JSON.stringify(filters);
+    const [bulkEditError, setBulkEditError] = useState("");
+    const selectionContext = JSON.stringify([
+        filters,
+        pages.data.map((row) => row.id),
+    ]);
     useEffect(() => {
         setSelected({});
         setDeleteTarget(null);
+        setBulkEditError("");
         setSearch(filters.search ?? "");
-        setAdvanced(filters.advanced ?? []);
-    }, [pages.data, selectionContext, filters.search, filters.advanced]);
+    }, [selectionContext, filters.search]);
     const [busy, setBusy] = useState(false);
     const { loading: filtering, get: tableGet } = useTableNavigation();
     const [bulkValue, setBulkValue] = useState("");
     const [bulkField, setBulkField] = useState(bulkFields[0] ?? "name");
     const visit = useCallback(
-        (changes: Partial<Filters>) => {
+        (
+            changes: Partial<Filters>,
+            options: AdvancedFilterVisitOptions = {},
+        ) => {
             tableGet(
                 urls.index,
                 { ...filters, ...changes, page: 1 },
@@ -158,7 +165,11 @@ export default function Index({
                     ...adminQueryOptions,
                     preserveState: true,
                     preserveScroll: true,
-                    onSuccess: () => setSelected({}),
+                    ...options,
+                    onSuccess: (page) => {
+                        setSelected({});
+                        return options.onSuccess?.(page);
+                    },
                 },
             );
         },
@@ -172,7 +183,6 @@ export default function Index({
     );
     function resetFilters() {
         setSearch("");
-        setAdvanced([]);
         visit({ search: "", status: "", template: "", advanced: [] });
     }
     const columns = useMemo<ColumnDef<PageRow>[]>(() => {
@@ -226,6 +236,7 @@ export default function Index({
                                   aria-label={t(
                                       "Select all pages on this page",
                                   )}
+                                  data-bulk-select-all
                                   checked={table.getIsAllRowsSelected()}
                                   indeterminate={table.getIsSomeRowsSelected()}
                                   onCheckedChange={(checked) =>
@@ -457,6 +468,7 @@ export default function Index({
         if (!bulkValue || !ids.length) {
             return;
         }
+        setBulkEditError("");
         setBusy(true);
         router.post(
             tableActionUrl(urls.bulk, { ...filters, page: pages.current_page }),
@@ -464,6 +476,8 @@ export default function Index({
             {
                 preserveScroll: true,
                 onSuccess: () => setSelected({}),
+                onError: (errors) =>
+                    setBulkEditError(Object.values(errors).join(" ")),
                 onFinish: () => setBusy(false),
             },
         );
@@ -483,7 +497,7 @@ export default function Index({
             }
         >
             <Head title={t("Pages")} />
-            <Card className="overflow-hidden" aria-busy={filtering}>
+            <Card aria-busy={filtering}>
                 <DataTableToolbar
                     loading={filtering}
                     onSubmit={(event: FormEvent) => {
@@ -553,14 +567,14 @@ export default function Index({
                     >
                         {t("Search")}
                     </Button>
-                    {filterFields.length > 0 && (
-                        <AdvancedFiltersButton
-                            expanded={showFilters}
-                            panelId={filterPanelId}
-                            appliedCount={filters.advanced?.length}
-                            onToggle={() => setShowFilters((open) => !open)}
-                        />
-                    )}
+                    <AdvancedTableFilters
+                        fields={filterFields}
+                        filters={filters.advanced}
+                        loading={filtering}
+                        onApply={(advanced, options) =>
+                            visit({ advanced }, options)
+                        }
+                    />
                     {hasFilters && (
                         <Button
                             variant="ghost"
@@ -572,20 +586,6 @@ export default function Index({
                         </Button>
                     )}
                 </DataTableToolbar>
-                {filterFields.length > 0 && (
-                    <div id={filterPanelId} hidden={!showFilters}>
-                        {showFilters && (
-                            <fieldset className="contents" disabled={filtering}>
-                                <RegisteredFilterEditor
-                                    fields={filterFields}
-                                    value={advanced}
-                                    onChange={setAdvanced}
-                                    onApply={() => visit({ advanced })}
-                                />
-                            </fieldset>
-                        )}
-                    </div>
-                )}
                 {Object.entries(errors)
                     .filter(([key]) => key.startsWith("advanced"))
                     .map(([key, message]) => (
@@ -597,110 +597,6 @@ export default function Index({
                             {message}
                         </p>
                     ))}
-                {ids.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-3 border-b bg-muted/50 px-4 py-3">
-                        <span className="text-sm font-medium">
-                            {t(":count selected", { count: ids.length })}
-                        </span>
-                        <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setSelected({})}
-                            aria-label={t("Clear selection")}
-                        >
-                            <X aria-hidden="true" />
-                        </Button>
-                        {permissions.edit && (
-                            <>
-                                <Select
-                                    containerClassName="w-full sm:w-auto sm:min-w-40"
-                                    className="sm:h-9"
-                                    aria-label={t("Bulk field")}
-                                    value={bulkField}
-                                    onValueChange={(value) => {
-                                        setBulkField(value);
-                                        setBulkValue("");
-                                    }}
-                                >
-                                    {bulkFields.map((field) => (
-                                        <option key={field} value={field}>
-                                            {t(
-                                                (
-                                                    {
-                                                        status: "Status",
-                                                        template: "Template",
-                                                        name: "Name",
-                                                        created_at:
-                                                            "Created date",
-                                                    } as Record<string, string>
-                                                )[field] ?? field,
-                                            )}
-                                        </option>
-                                    ))}
-                                </Select>
-                                {["status", "template"].includes(bulkField) ? (
-                                    <Select
-                                        containerClassName="w-full sm:w-auto sm:min-w-40"
-                                        className="sm:h-9"
-                                        aria-label={t("Bulk value")}
-                                        value={bulkValue}
-                                        onValueChange={(value) =>
-                                            setBulkValue(value)
-                                        }
-                                    >
-                                        <option value="">
-                                            {t("Choose value…")}
-                                        </option>
-                                        {(bulkField === "status"
-                                            ? statuses
-                                            : templates
-                                        ).map((option) => (
-                                            <option
-                                                key={option.value}
-                                                value={option.value}
-                                            >
-                                                {option.label}
-                                            </option>
-                                        ))}
-                                    </Select>
-                                ) : (
-                                    <Input
-                                        className="h-8 w-48"
-                                        aria-label={t("Bulk value")}
-                                        type={
-                                            bulkField === "created_at"
-                                                ? "datetime-local"
-                                                : "text"
-                                        }
-                                        value={bulkValue}
-                                        onChange={(event) =>
-                                            setBulkValue(event.target.value)
-                                        }
-                                    />
-                                )}
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={updateStatus}
-                                    disabled={!bulkValue || busy}
-                                    loading={busy}
-                                >
-                                    {t("Apply")}
-                                </Button>
-                            </>
-                        )}
-                        {permissions.delete && (
-                            <Button
-                                variant="destructive"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => setDeleteTarget("bulk")}
-                            >
-                                {t("Delete selected")}
-                            </Button>
-                        )}
-                    </div>
-                )}
                 <div className="overflow-x-auto">
                     <Table className="w-full text-left text-sm">
                         <caption className="sr-only">{t("Pages")}</caption>
@@ -832,6 +728,132 @@ export default function Index({
                         )
                     }
                 />
+                {ids.length > 0 && (
+                    <BulkSelectionBar
+                        count={ids.length}
+                        busy={busy}
+                        onClear={() => {
+                            setBulkEditError("");
+                            setSelected({});
+                        }}
+                    >
+                        {permissions.edit && (
+                            <BulkEditAction count={ids.length} busy={busy}>
+                                <Field label={t("Bulk field")}>
+                                    {(id) => (
+                                        <Select
+                                            containerClassName="w-full"
+                                            className="sm:h-9"
+                                            id={id}
+                                            disabled={busy}
+                                            value={bulkField}
+                                            onValueChange={(value) => {
+                                                setBulkField(value);
+                                                setBulkValue("");
+                                            }}
+                                        >
+                                            {bulkFields.map((field) => (
+                                                <option
+                                                    key={field}
+                                                    value={field}
+                                                >
+                                                    {t(
+                                                        (
+                                                            {
+                                                                status: "Status",
+                                                                template:
+                                                                    "Template",
+                                                                name: "Name",
+                                                                created_at:
+                                                                    "Created date",
+                                                            } as Record<
+                                                                string,
+                                                                string
+                                                            >
+                                                        )[field] ?? field,
+                                                    )}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                    )}
+                                </Field>
+                                <Field
+                                    label={t("Bulk value")}
+                                    error={bulkEditError}
+                                >
+                                    {(id) =>
+                                        ["status", "template"].includes(
+                                            bulkField,
+                                        ) ? (
+                                            <Select
+                                                containerClassName="w-full"
+                                                className="sm:h-9"
+                                                id={id}
+                                                disabled={busy}
+                                                value={bulkValue}
+                                                onValueChange={(value) =>
+                                                    setBulkValue(value)
+                                                }
+                                            >
+                                                <option value="">
+                                                    {t("Choose value…")}
+                                                </option>
+                                                {(bulkField === "status"
+                                                    ? statuses
+                                                    : templates
+                                                ).map((option) => (
+                                                    <option
+                                                        key={option.value}
+                                                        value={option.value}
+                                                    >
+                                                        {option.label}
+                                                    </option>
+                                                ))}
+                                            </Select>
+                                        ) : (
+                                            <Input
+                                                className="w-full"
+                                                id={id}
+                                                disabled={busy}
+                                                type={
+                                                    bulkField === "created_at"
+                                                        ? "datetime-local"
+                                                        : "text"
+                                                }
+                                                value={bulkValue}
+                                                onChange={(event) =>
+                                                    setBulkValue(
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                        )
+                                    }
+                                </Field>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={updateStatus}
+                                    disabled={!bulkValue || busy}
+                                    loading={busy}
+                                >
+                                    {t("Apply")}
+                                </Button>
+                            </BulkEditAction>
+                        )}
+                        {permissions.delete && (
+                            <Button
+                                variant="outline"
+                                className="text-destructive hover:text-destructive"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => setDeleteTarget("bulk")}
+                            >
+                                {t("Delete")}
+                            </Button>
+                        )}
+                    </BulkSelectionBar>
+                )}
             </Card>
             <Dialog
                 open={!!deleteTarget}

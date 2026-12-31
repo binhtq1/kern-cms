@@ -181,17 +181,11 @@ h6 {
     a[href]:not([data-slot="button"]):not(.group):hover {
     color: var(--admin-link-hover-color);
 }
-.admin-main[data-container-width="container-xl"],
+.admin-main[data-container-width="container-xl"] {
+    max-width: 1600px;
+}
 .admin-main[data-container-width="container-3xl"] {
-    max-width: 1320px;
-}
-.admin-main[data-container-width="container-fluid"] {
-    max-width: none;
-}
-@media (min-width: 1920px) {
-    .admin-main[data-container-width="container-3xl"] {
-        max-width: 1600px;
-    }
+    max-width: 1920px;
 }
 :root[dir="rtl"] #admin-sidebar,
 :root[dir="rtl"] #admin-mobile-sidebar {

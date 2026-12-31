@@ -75,7 +75,7 @@ class PluginService
         $this->clearCache();
 
         $activatedPlugins = get_active_plugins();
-        if (! in_array($plugin, $activatedPlugins)) {
+        if (! in_array($plugin, $activatedPlugins, true)) {
             $requiredPlugins = $this->getDependencies($plugin);
 
             if ($missingPlugins = array_diff($requiredPlugins, $activatedPlugins)) {
@@ -211,7 +211,7 @@ class PluginService
         ];
     }
 
-    public function remove(string $plugin): array
+    public function remove(string $plugin, bool $inactiveOnly = false): array
     {
         $validate = $this->validate($plugin);
 
@@ -219,9 +219,25 @@ class PluginService
             return $validate;
         }
 
+        if ($inactiveOnly) {
+            $active = get_active_plugins();
+
+            if (in_array($plugin, $active, true)) {
+                return ['error' => true, 'message' => trans('packages/plugin-management::plugin.deactivate_before_removing')];
+            }
+
+            if ($dependents = $this->activeDependents($plugin, $active)) {
+                return ['error' => true, 'message' => trans('packages/plugin-management::plugin.required_before_removing', [
+                    'plugins' => implode(', ', $dependents),
+                ])];
+            }
+        }
+
         $this->clearCache();
 
-        $this->deactivate($plugin);
+        if (! $inactiveOnly) {
+            $this->deactivate($plugin);
+        }
 
         $content = $this->getPluginInfo($plugin);
 
@@ -239,10 +255,14 @@ class PluginService
                     call_user_func([$content['namespace'].'Plugin', 'remove']);
                 }
             } catch (Throwable $exception) {
-                BaseHelper::logError($exception);
-            }
+                if ($inactiveOnly) {
+                    throw $exception;
+                }
 
-            Schema::enableForeignKeyConstraints();
+                BaseHelper::logError($exception);
+            } finally {
+                Schema::enableForeignKeyConstraints();
+            }
         }
 
         $location = plugin_path($plugin);
@@ -255,6 +275,10 @@ class PluginService
         DB::table('migrations')->whereIn('migration', $migrations)->delete();
 
         $this->files->deleteDirectory($location);
+
+        if ($inactiveOnly && $this->files->isDirectory($location)) {
+            return ['error' => true, 'message' => trans('packages/plugin-management::plugin.plugin_operation_failed')];
+        }
 
         if (empty($this->files->directories(plugin_path()))) {
             $this->files->deleteDirectory(plugin_path());
@@ -289,17 +313,7 @@ class PluginService
         $activatedPlugins = get_active_plugins();
         $content = $this->getPluginInfo($plugin);
 
-        $requiredBy = [];
-
-        foreach ($activatedPlugins as $activePlugin) {
-            $pluginInfo = $this->getPluginInfo($activePlugin);
-
-            if ($pluginInfo && in_array($plugin, array_map(fn (string $name): string => Str::afterLast($name, '/'), $pluginInfo['require'] ?? []))) {
-                $requiredBy[$activePlugin] = $pluginInfo['name'];
-            }
-        }
-
-        if (! empty($requiredBy)) {
+        if ($requiredBy = $this->activeDependents($plugin, $activatedPlugins)) {
             return [
                 'error' => true,
                 'message' => trans(
@@ -317,12 +331,12 @@ class PluginService
             $loader->register(true);
         }
 
-        if (in_array($plugin, $activatedPlugins)) {
+        if (in_array($plugin, $activatedPlugins, true)) {
             if (class_exists($content['namespace'].'Plugin')) {
                 call_user_func([$content['namespace'].'Plugin', 'deactivate']);
             }
 
-            if (($key = array_search($plugin, $activatedPlugins)) !== false) {
+            if (($key = array_search($plugin, $activatedPlugins, true)) !== false) {
                 unset($activatedPlugins[$key]);
             }
 
@@ -348,6 +362,123 @@ class PluginService
             'error' => true,
             'message' => trans('packages/plugin-management::plugin.deactivated_already'),
         ];
+    }
+
+    public function bulk(string $action, array $plugins): array
+    {
+        $results = [];
+        $pending = [];
+        $active = get_active_plugins();
+        $installed = get_installed_plugins();
+
+        foreach ($plugins as $plugin) {
+            try {
+                if (! in_array($plugin, $installed, true)) {
+                    $results[$plugin] = $action === 'remove'
+                        ? ['status' => 'skipped']
+                        : ['status' => 'failed', 'message' => trans('packages/plugin-management::plugin.invalid_plugin')];
+
+                    continue;
+                }
+
+                if (! $this->validatePlugin($plugin)) {
+                    $results[$plugin] = ['status' => 'failed', 'message' => trans('packages/plugin-management::plugin.invalid_plugin')];
+
+                    continue;
+                }
+
+                $isActive = in_array($plugin, $active, true);
+
+                if ($action === 'remove' && $isActive) {
+                    $results[$plugin] = ['status' => 'failed', 'message' => trans('packages/plugin-management::plugin.deactivate_before_removing')];
+                } elseif ($action !== 'remove' && $isActive === ($action === 'activate')) {
+                    $results[$plugin] = ['status' => 'skipped'];
+                } else {
+                    $pending[$plugin] = $this->requiredPlugins($this->getPluginInfo($plugin));
+                }
+            } catch (Throwable $exception) {
+                $results[$plugin] = $this->failedBulkOperation($exception);
+            }
+        }
+
+        if ($action !== 'activate') {
+            $dependents = array_fill_keys(array_keys($pending), []);
+            foreach ($pending as $plugin => $requirements) {
+                foreach ($requirements as $requirement) {
+                    if (isset($dependents[$requirement])) {
+                        $dependents[$requirement][] = $plugin;
+                    }
+                }
+            }
+            $pending = $dependents;
+        }
+
+        while ($pending) {
+            $names = array_keys($pending);
+            $ready = array_filter($pending, fn (array $blockers): bool => ! array_intersect($blockers, $names));
+
+            if (! $ready) {
+                foreach ($names as $plugin) {
+                    $results[$plugin] = ['status' => 'failed', 'message' => trans('packages/plugin-management::plugin.circular_dependency_order')];
+                }
+
+                break;
+            }
+
+            foreach (array_keys($ready) as $plugin) {
+                try {
+                    $result = match ($action) {
+                        'activate' => $this->activate($plugin),
+                        'deactivate' => $this->deactivate($plugin),
+                        'remove' => $this->remove($plugin, inactiveOnly: true),
+                    };
+                    $results[$plugin] = $result['error']
+                        ? ['status' => 'failed', 'message' => $result['message']]
+                        : ['status' => 'completed'];
+                } catch (Throwable $exception) {
+                    $results[$plugin] = $this->failedBulkOperation($exception);
+                }
+
+                unset($pending[$plugin]);
+            }
+        }
+
+        $active = get_active_plugins();
+        $installed = get_installed_plugins();
+
+        return array_map(fn (string $plugin): array => [
+            'id' => $plugin,
+            ...$results[$plugin],
+            'active' => in_array($plugin, $active, true),
+            'installed' => in_array($plugin, $installed, true),
+        ], $plugins);
+    }
+
+    protected function failedBulkOperation(Throwable $exception): array
+    {
+        report($exception);
+
+        return ['status' => 'failed', 'message' => trans('packages/plugin-management::plugin.plugin_operation_failed')];
+    }
+
+    protected function requiredPlugins(array $content): array
+    {
+        return array_map(fn (string $name): string => Str::afterLast($name, '/'), $content['require'] ?? []);
+    }
+
+    protected function activeDependents(string $plugin, array $active): array
+    {
+        $dependents = [];
+
+        foreach ($active as $name) {
+            $content = $this->getPluginInfo($name);
+
+            if ($content && in_array($plugin, $this->requiredPlugins($content), true)) {
+                $dependents[$name] = $content['name'];
+            }
+        }
+
+        return $dependents;
     }
 
     public function getPluginNamespace(string $plugin): string
@@ -393,12 +524,12 @@ class PluginService
         $plugin = strtolower($plugin);
 
         $content = $this->getPluginInfo($plugin);
-        $requiredPlugins = array_map(fn (string $name): string => Str::afterLast($name, '/'), $content['require'] ?? []);
+        $requiredPlugins = $this->requiredPlugins($content);
 
         $activatedPlugins = get_active_plugins();
 
         foreach ($requiredPlugins as $key => $requiredPlugin) {
-            if (in_array(Arr::last(explode('/', $requiredPlugin)), $activatedPlugins)) {
+            if (in_array(Arr::last(explode('/', $requiredPlugin)), $activatedPlugins, true)) {
                 unset($requiredPlugins[$key]);
             }
         }

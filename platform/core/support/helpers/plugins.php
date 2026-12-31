@@ -14,7 +14,7 @@ if (! function_exists('plugin_path')) {
 if (! function_exists('is_plugin_active')) {
     function is_plugin_active(string $alias): bool
     {
-        return in_array($alias, get_active_plugins());
+        return in_array($alias, get_active_plugins(), true);
     }
 }
 

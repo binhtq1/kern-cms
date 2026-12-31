@@ -1,6 +1,12 @@
-import { AdvancedFiltersButton } from "@admin/components/advanced-filters-button";
+import {
+    AdvancedTableFilters,
+    type AdvancedFilterVisitOptions,
+} from "@admin/components/advanced-table-filters";
 import { DataTableToolbar } from "@admin/components/data-table-toolbar";
-import { type RegisteredFilter } from "@admin/components/registered-table-controls";
+import type {
+    RegisteredField,
+    RegisteredFilter,
+} from "@admin/components/registered-table-controls";
 import { SearchInput } from "@admin/components/search-input";
 import type { TableVisibility } from "@admin/components/table-tools";
 import { Button } from "@admin/components/ui/button";
@@ -14,10 +20,8 @@ export function AclFilters({
     search,
     kind,
     filters,
-    filterPanelId,
-    setShowFilters,
-    showFilters,
-    setAdvanced,
+    filterFields,
+    onApplyAdvanced,
     tableTools,
     loading = false,
 }: {
@@ -33,10 +37,11 @@ export function AclFilters({
         direction?: string | undefined;
         per_page?: number | undefined;
     };
-    filterPanelId: string;
-    setShowFilters: Dispatch<SetStateAction<boolean>>;
-    showFilters: boolean;
-    setAdvanced: Dispatch<SetStateAction<RegisteredFilter[]>>;
+    filterFields: RegisteredField[];
+    onApplyAdvanced: (
+        filters: RegisteredFilter[],
+        options?: AdvancedFilterVisitOptions,
+    ) => void;
     tableTools: {
         buttons: string[];
         columns: { key: string; label: string }[];
@@ -82,18 +87,17 @@ export function AclFilters({
             <Button type="submit" variant="outline" disabled={loading}>
                 {t("Search")}
             </Button>
-            <AdvancedFiltersButton
-                expanded={showFilters}
-                panelId={filterPanelId}
-                appliedCount={filters.advanced?.length}
-                onToggle={() => setShowFilters((open) => !open)}
+            <AdvancedTableFilters
+                fields={filterFields}
+                filters={filters.advanced}
+                loading={loading}
+                onApply={onApplyAdvanced}
             />
             {Boolean(search || filters.status || filters.advanced?.length) && (
                 <Button
                     variant="ghost"
                     onClick={() => {
                         setSearch("");
-                        setAdvanced([]);
                         visit({ search: "", status: "", advanced: [] });
                     }}
                 >

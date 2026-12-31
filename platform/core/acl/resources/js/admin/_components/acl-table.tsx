@@ -72,6 +72,7 @@ export function AclTable({
                     <TableHead className="w-10 p-3">
                         <Checkbox
                             aria-label={t("Select all")}
+                            data-bulk-select-all
                             disabled={!selectable.length || busy}
                             checked={
                                 selectable.length > 0 &&

@@ -9,6 +9,8 @@ abstract class SettingStore
 {
     protected array $data = [];
 
+    protected array $modifiedKeys = [];
+
     protected bool $unsaved = false;
 
     protected bool $loaded = false;
@@ -52,6 +54,7 @@ abstract class SettingStore
             }
 
             Arr::set($this->data, $k, $v);
+            $this->modifiedKeys[$k] = true;
         }
 
         return $this;
@@ -81,6 +84,7 @@ abstract class SettingStore
     {
         $this->unsaved = true;
         $this->data = [];
+        $this->modifiedKeys = [];
 
         return $this;
     }
@@ -100,6 +104,7 @@ abstract class SettingStore
 
         $this->write($this->data);
         $this->unsaved = false;
+        $this->modifiedKeys = [];
 
         return true;
     }
@@ -108,6 +113,7 @@ abstract class SettingStore
     {
         if (! $this->loaded || $force) {
             $this->data = $this->read();
+            $this->modifiedKeys = [];
             $this->loaded = true;
         }
     }

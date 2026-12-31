@@ -62,13 +62,15 @@ class AdminSettingsOperationsTest extends TestCase
         $this->assertSame('#e9edf2', $fields['admin_secondary_color']['value']);
         $this->assertSame('#20252b', $fields['admin_text_color']['value']);
         $this->assertSame('Inter', $fields['admin_primary_font']['value']);
+        $this->assertSame('container-fluid', $fields['admin_appearance_container_width']['value']);
         $data = [...$fields->pluck('value', 'name')->all(), 'login_screen_backgrounds' => []];
 
         $this->put(route('settings.admin-appearance.update'), $data, $this->inertiaHeaders())->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('#214f7d', setting('admin_primary_color'));
         $this->get(route('settings.admin-appearance'), $this->inertiaHeaders())->assertOk()
             ->assertJsonPath('props.admin.appearance.colors.primary', '#214f7d')
-            ->assertJsonPath('props.admin.appearance.font.family', 'Inter');
+            ->assertJsonPath('props.admin.appearance.font.family', 'Inter')
+            ->assertJsonPath('props.admin.appearance.containerWidth', 'container-fluid');
         $this->put(route('settings.admin-appearance.update'), [...$data, 'login_screen_backgrounds' => [123]], $this->inertiaHeaders())
             ->assertRedirect()->assertSessionHasErrors('login_screen_backgrounds.0');
     }

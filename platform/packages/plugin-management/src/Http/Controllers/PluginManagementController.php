@@ -61,7 +61,7 @@ class PluginManagementController extends BaseController
                 if (! empty($manifest)) {
                     $manifest = [
                         ...$manifest,
-                        'status' => in_array($path, $installed),
+                        'status' => in_array($path, $installed, true),
                         'path' => $path,
                         'image' => null,
                     ];
@@ -104,8 +104,24 @@ class PluginManagementController extends BaseController
                 'requirements' => route('plugins.check-requirement'),
                 'status' => route('plugins.change.status'),
                 'remove' => route('plugins.remove', '__PLUGIN__'),
+                'bulk' => route('plugins.bulk'),
             ],
         ]);
+    }
+
+    public function bulk(Request $request): BaseHttpResponse
+    {
+        $input = $request->validate([
+            'action' => ['required', 'in:activate,deactivate,remove'],
+            'plugins' => ['required', 'array', 'list', 'min:1'],
+            'plugins.*' => ['required', 'string', 'distinct:strict', 'regex:/\A[a-z0-9][a-z0-9_-]*\z/'],
+        ]);
+
+        abort_unless($request->user()->hasPermission($input['action'] === 'remove' ? 'plugins.remove' : 'plugins.edit'), 403);
+
+        return $this->httpResponse()->setData(
+            $this->pluginService->bulk($input['action'], $input['plugins'])
+        );
     }
 
     public function update(Request $request): BaseHttpResponse
@@ -123,7 +139,7 @@ class PluginManagementController extends BaseController
         try {
             $activatedPlugins = get_active_plugins();
 
-            if ($status = (! in_array($plugin, $activatedPlugins))) {
+            if ($status = (! in_array($plugin, $activatedPlugins, true))) {
                 $result = $this->pluginService->activate($plugin);
             } else {
                 $result = $this->pluginService->deactivate($plugin);
@@ -151,7 +167,7 @@ class PluginManagementController extends BaseController
     public function destroy(string $plugin): BaseHttpResponse
     {
         try {
-            $result = $this->pluginService->remove($plugin);
+            $result = $this->pluginService->remove($plugin, inactiveOnly: true);
 
             if ($result['error']) {
                 return $this

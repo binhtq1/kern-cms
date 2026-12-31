@@ -1,20 +1,24 @@
+import { BulkEditAction, BulkSelectionBar } from "./bulk-selection-bar";
 import { useTableNavigation } from "@admin/hooks/use-table-navigation";
 import { TablePagination } from "@admin/components/table-pagination";
 import AdminLayout from "@admin/layouts/admin-layout";
 import { useAdminDate } from "@admin/lib/date";
 import { tableActionUrl } from "@admin/lib/table-query";
 import { useAdminTranslation } from "@admin/lib/translate";
-import { adminQueryOptions } from "@admin/lib/utils";
+import { adminQueryOptions, cn } from "@admin/lib/utils";
 import { copyToClipboard } from "@admin/lib/clipboard";
 import type { Option } from "@admin/types";
 import { Head, Link, router } from "@inertiajs/react";
 import { Copy, Files, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
-import { AdvancedFiltersButton } from "./advanced-filters-button";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+    AdvancedTableFilters,
+    type AdvancedFilterVisitOptions,
+} from "./advanced-table-filters";
 import { DataTableToolbar } from "./data-table-toolbar";
+import { Field } from "./field";
 import {
     RegisteredBulkChange,
-    RegisteredFilterEditor,
     type RegisteredFilter as AdvancedFilter,
     type RegisteredField as BulkField,
 } from "./registered-table-controls";
@@ -133,30 +137,28 @@ export function ContentResourceIndex({
     const [bulkField, setBulkField] = useState("");
     const [bulkValue, setBulkValue] = useState("");
     const [bulkError, setBulkError] = useState("");
-    const [advanced, setAdvanced] = useState<AdvancedFilter[]>(
-        filters.advanced ?? [],
-    );
-    const [showFilters, setShowFilters] = useState(
-        Boolean(filters.advanced?.length),
-    );
-    const filterPanelId = useId();
-    const selectionContext = JSON.stringify(filters);
+    const selectionContext = JSON.stringify([
+        filters,
+        items.data.map((row) => row.id),
+    ]);
     useEffect(() => {
         setSelected([]);
         setBulkDelete(false);
         setBulkError("");
         setSearch(filters.search ?? "");
-        setAdvanced(filters.advanced ?? []);
-    }, [
-        items.data,
-        items.current_page,
-        selectionContext,
-        filters.search,
-        filters.advanced,
-    ]);
+    }, [items.current_page, selectionContext, filters.search]);
     const canSelect = Boolean(
         urls.bulk && (permissions.delete || permissions.edit),
     );
+    const canBulkStatus =
+        permissions.edit &&
+        resource !== "contact-fields" &&
+        resource !== "members" &&
+        (bulkFields.find((field) => field.name === "status")?.editable ?? true);
+    const canBulkChange =
+        permissions.edit &&
+        bulkFields.some((field) => field.editable && field.name !== "status");
+
     function submitBulk(action: "delete" | "status" | "change") {
         if (!urls.bulk) return;
         setBusy(true);
@@ -185,6 +187,7 @@ export function ContentResourceIndex({
     }
     function visit(
         changes: Record<string, string | number | undefined | AdvancedFilter[]>,
+        options: AdvancedFilterVisitOptions = {},
     ) {
         setSelected([]);
         setBulkError("");
@@ -195,8 +198,10 @@ export function ContentResourceIndex({
                 ...adminQueryOptions,
                 preserveState: true,
                 preserveScroll: true,
-                onError: (errors) =>
-                    setBulkError(Object.values(errors).join(" ")),
+                ...options,
+                onError:
+                    options.onError ??
+                    ((errors) => setBulkError(Object.values(errors).join(" "))),
             },
         );
     }
@@ -219,77 +224,6 @@ export function ContentResourceIndex({
         >
             <Head title={title} />
             <Card aria-busy={filtering}>
-                {canSelect && selected.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-3 border-b bg-muted/40 p-4">
-                        <span className="text-sm">
-                            {selected.length} {t("selected")}
-                        </span>
-                        {permissions.edit &&
-                            resource !== "contact-fields" &&
-                            resource !== "members" &&
-                            (bulkFields.find((field) => field.name === "status")
-                                ?.editable ??
-                                true) && (
-                                <>
-                                    <Select
-                                        className="w-auto"
-                                        disabled={filtering}
-                                        aria-label={t("Status")}
-                                        value={bulkStatus}
-                                        onValueChange={(value) =>
-                                            setBulkStatus(value)
-                                        }
-                                    >
-                                        {statuses.map((status) => (
-                                            <option
-                                                key={status.value}
-                                                value={status.value}
-                                            >
-                                                {status.label}
-                                            </option>
-                                        ))}
-                                    </Select>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        disabled={busy}
-                                        onClick={() => submitBulk("status")}
-                                    >
-                                        {t("Apply")}
-                                    </Button>
-                                </>
-                            )}
-                        {permissions.edit && (
-                            <RegisteredBulkChange
-                                fields={bulkFields}
-                                name={bulkField}
-                                value={bulkValue}
-                                onNameChange={setBulkField}
-                                onValueChange={setBulkValue}
-                                onApply={() => submitBulk("change")}
-                                busy={busy}
-                            />
-                        )}
-                        {bulkError && (
-                            <p
-                                role="alert"
-                                className="basis-full text-sm text-destructive"
-                            >
-                                {bulkError}
-                            </p>
-                        )}
-                        {permissions.delete && (
-                            <Button
-                                variant="destructive"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => setBulkDelete(true)}
-                            >
-                                {t("Delete selected")}
-                            </Button>
-                        )}
-                    </div>
-                )}
                 <DataTableToolbar
                     loading={filtering}
                     onSubmit={(event) => {
@@ -346,14 +280,14 @@ export function ContentResourceIndex({
                     >
                         {t("Search")}
                     </Button>
-                    {bulkFields.length > 0 && (
-                        <AdvancedFiltersButton
-                            expanded={showFilters}
-                            panelId={filterPanelId}
-                            appliedCount={filters.advanced?.length}
-                            onToggle={() => setShowFilters((open) => !open)}
-                        />
-                    )}
+                    <AdvancedTableFilters
+                        fields={bulkFields}
+                        filters={filters.advanced}
+                        loading={filtering}
+                        onApply={(advanced, options) =>
+                            visit({ advanced }, options)
+                        }
+                    />
                     {!!(
                         filters.search ||
                         filters.status ||
@@ -363,7 +297,6 @@ export function ContentResourceIndex({
                             variant="ghost"
                             onClick={() => {
                                 setSearch("");
-                                setAdvanced([]);
                                 visit({ search: "", status: "", advanced: [] });
                             }}
                         >
@@ -371,20 +304,6 @@ export function ContentResourceIndex({
                         </Button>
                     )}
                 </DataTableToolbar>
-                {bulkFields.length > 0 && (
-                    <div id={filterPanelId} hidden={!showFilters}>
-                        {showFilters && (
-                            <fieldset className="contents" disabled={filtering}>
-                                <RegisteredFilterEditor
-                                    fields={bulkFields}
-                                    value={advanced}
-                                    onChange={setAdvanced}
-                                    onApply={() => visit({ advanced })}
-                                />
-                            </fieldset>
-                        )}
-                    </div>
-                )}
                 {bulkError && !selected.length && (
                     <p role="alert" className="p-4 text-sm text-destructive">
                         {bulkError}
@@ -398,6 +317,7 @@ export function ContentResourceIndex({
                                     <TableHead className="w-12 px-4 py-3">
                                         <Checkbox
                                             aria-label={t("Select all")}
+                                            data-bulk-select-all
                                             checked={
                                                 items.data.length > 0 &&
                                                 items.data.every((item) =>
@@ -783,6 +703,88 @@ export function ContentResourceIndex({
                         )
                     }
                 />
+                {canSelect && selected.length > 0 && (
+                    <BulkSelectionBar
+                        count={selected.length}
+                        busy={busy}
+                        onClear={() => setSelected([])}
+                    >
+                        {(canBulkStatus || canBulkChange) && (
+                            <BulkEditAction
+                                count={selected.length}
+                                busy={busy}
+                                error={bulkError}
+                            >
+                                {canBulkStatus && (
+                                    <div className="grid gap-2">
+                                        <Field label={t("Status")}>
+                                            {(id) => (
+                                                <Select
+                                                    containerClassName="w-full"
+                                                    disabled={busy || filtering}
+                                                    id={id}
+                                                    value={bulkStatus}
+                                                    onValueChange={
+                                                        setBulkStatus
+                                                    }
+                                                >
+                                                    {statuses.map((status) => (
+                                                        <option
+                                                            key={status.value}
+                                                            value={status.value}
+                                                        >
+                                                            {status.label}
+                                                        </option>
+                                                    ))}
+                                                </Select>
+                                            )}
+                                        </Field>
+                                        <Button
+                                            variant="outline"
+                                            className="justify-self-start"
+                                            disabled={busy}
+                                            onClick={() => submitBulk("status")}
+                                        >
+                                            {t("Apply")}
+                                        </Button>
+                                    </div>
+                                )}
+                                {canBulkChange && (
+                                    <div
+                                        className={cn(
+                                            "grid gap-3",
+                                            canBulkStatus && "border-t pt-4",
+                                        )}
+                                    >
+                                        <RegisteredBulkChange
+                                            fields={bulkFields}
+                                            name={bulkField}
+                                            value={bulkValue}
+                                            onNameChange={setBulkField}
+                                            onValueChange={setBulkValue}
+                                            onApply={() => submitBulk("change")}
+                                            busy={busy}
+                                        />
+                                    </div>
+                                )}
+                            </BulkEditAction>
+                        )}
+                        {permissions.delete && (
+                            <Button
+                                variant="outline"
+                                className="text-destructive hover:text-destructive"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => {
+                                    setBulkError("");
+                                    setBulkDelete(true);
+                                }}
+                            >
+                                {t("Delete")}
+                            </Button>
+                        )}
+                    </BulkSelectionBar>
+                )}
             </Card>
             <Dialog
                 open={Boolean(target) || bulkDelete}
@@ -800,6 +802,11 @@ export function ContentResourceIndex({
                 <p className="text-sm text-muted-foreground">
                     {t("This action cannot be undone.")}
                 </p>
+                {bulkDelete && bulkError && (
+                    <p role="alert" className="mt-3 text-sm text-destructive">
+                        {bulkError}
+                    </p>
+                )}
                 <div className="mt-6 flex justify-end gap-2">
                     <Button
                         variant="outline"

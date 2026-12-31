@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'changes_in_progress' => 'Một thao tác plugin đang chạy. Hãy thử lại khi thao tác đó hoàn tất.',
+    'deactivate_before_removing' => 'Hãy tắt plugin này trước khi gỡ.',
+    'circular_dependency_order' => 'Không thể xử lý các plugin đã chọn vì có phụ thuộc vòng.',
+    'plugin_operation_failed' => 'Không thể hoàn tất thao tác với plugin.',
+    'required_before_removing' => 'Plugin này đang được các plugin đã bật sử dụng: :plugins.',
     'search' => 'Tìm kiếm...',
     'enabled' => 'Enabled',
     'deactivated' => 'Deactivated',
@@ -12,7 +17,7 @@ return [
     'plugins' => 'Plugins',
     'installed_plugins' => 'Installed Plugins',
     'add_new_plugin' => 'Add New Plugin',
-    'missing_required_plugins' => 'Please activate plugin(s): :plugins before activating this plugin!',
+    'missing_required_plugins' => 'Hãy kích hoạt các plugin phụ thuộc trước: :plugins.',
     'remove' => 'Xóa',
     'remove_plugin_success' => 'Remove plugin successfully!',
     'remove_plugin' => 'Remove plugin',
@@ -40,7 +45,7 @@ return [
     'install' => 'Install now',
     'install_plugin' => 'Install Plugin',
     'minimum_core_version_not_met' => 'Plugin :plugin requires :minimum_core_version version of core, but your core version is :current_core_version. Please upgrade your core to use this plugin!',
-    'required_by_other_plugins' => 'Cannot deactivate plugin :plugin because it is required by other plugin(s): :required_by',
+    'required_by_other_plugins' => 'Không thể hủy kích hoạt :plugin vì các plugin sau đang phụ thuộc vào nó: :required_by.',
     'enums' => [
         'plugin_filter_status' => [
             'all' => 'Tất cả',

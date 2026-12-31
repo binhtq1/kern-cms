@@ -1,4 +1,10 @@
-import { useRef, useState, type ComponentProps, type ReactNode } from "react";
+import {
+    useRef,
+    useState,
+    type ComponentProps,
+    type ReactNode,
+    type RefObject,
+} from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
 import { Button } from "./button";
@@ -12,6 +18,7 @@ export function DropdownMenu({
     align = "end",
     disabled = false,
     loading = false,
+    triggerRef,
 }: {
     label: string;
     children: ReactNode;
@@ -19,10 +26,12 @@ export function DropdownMenu({
     align?: "start" | "end";
     disabled?: boolean;
     loading?: boolean;
+    triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
     const direction = useAdminDirection();
     const [open, setOpen] = useState(false);
-    const button = useRef<HTMLButtonElement>(null);
+    const defaultTriggerRef = useRef<HTMLButtonElement>(null);
+    const button = triggerRef ?? defaultTriggerRef;
     const tabbing = useRef(false);
 
     return (

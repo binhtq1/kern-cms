@@ -665,7 +665,7 @@ export default function AdminLayout({
                 <main
                     id="admin-content"
                     tabIndex={-1}
-                    className="admin-main mx-auto max-w-[1440px] p-4 outline-none sm:px-6 sm:py-5 lg:px-8"
+                    className="admin-main mx-auto p-4 outline-none sm:px-6 sm:py-5 lg:px-8"
                     data-container-width={
                         admin.appearance?.containerWidth ?? undefined
                     }

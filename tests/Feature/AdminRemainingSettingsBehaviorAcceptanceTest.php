@@ -142,7 +142,7 @@ class AdminRemainingSettingsBehaviorAcceptanceTest extends TestCase
 
         $this->assertSame($slug, $page->slugable->key);
         $this->assertSame(url('/'.$slug.'.html'), $page->url);
-        $this->get($page->url)->assertOk()->assertSee('Permalink proof');
+        $this->get(url('/'.rawurlencode($slug).'.html'))->assertOk()->assertSee('Permalink proof');
     }
 
     #[TestWith([1, 'Article'])]

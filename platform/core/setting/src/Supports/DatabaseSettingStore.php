@@ -42,12 +42,22 @@ class DatabaseSettingStore extends SettingStore
 
     protected function write(array $data): void
     {
-        $keys = $this->newQuery()->pluck('key')->all();
+        // Persist explicitly set values from this request.
+        $changes = [];
+        foreach (array_keys($this->modifiedKeys) as $key) {
+            if (Arr::has($data, $key)) {
+                Arr::set($changes, $key, Arr::get($data, $key));
+            }
+        }
 
-        $data = Arr::dot($data);
+        if (! $changes) {
+            return;
+        }
 
-        $updateData = Arr::only($data, $keys);
-        $insertData = Arr::except($data, $keys);
+        $changes = Arr::dot($changes);
+        $keys = $this->newQuery()->whereIn('key', array_keys($changes))->pluck('key')->all();
+        $updateData = Arr::only($changes, $keys);
+        $insertData = Arr::except($changes, $keys);
 
         foreach ($updateData as $key => $value) {
             $this->newQuery()

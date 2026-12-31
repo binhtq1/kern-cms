@@ -1,3 +1,4 @@
+import { Checkbox } from "@admin/components/ui/checkbox";
 import { FileUpload } from "@admin/components/file-upload";
 import { UploadProgressPanel } from "@admin/components/upload-progress-panel";
 import { notify } from "@admin/components/toast";
@@ -354,7 +355,7 @@ export default function Index({
                 )}
                 <div
                     className={cn(
-                        "grid items-start gap-0 overflow-hidden rounded-md border bg-card lg:grid-cols-[11rem_minmax(0,1fr)]",
+                        "grid items-start gap-0 rounded-md border bg-card lg:grid-cols-[11rem_minmax(0,1fr)]",
                         selected.length === 1 &&
                             "xl:grid-cols-[11rem_minmax(0,1fr)_16rem]",
                     )}
@@ -416,29 +417,26 @@ export default function Index({
                                     </span>
                                 ))}
                         </div>
-                        <MediaSelectionActions
-                            loading={loading}
-                            all={all}
-                            selected={selected}
-                            setSelected={setSelected}
-                            actionsLabel={actionsLabel}
-                            view={view}
-                            busy={busy}
-                            copyText={copyText}
-                            shareReturnFocus={shareReturnFocus}
-                            setShareType={setShareType}
-                            setShareOpen={setShareOpen}
-                            can={can}
-                            folderColors={folderColors}
-                            setFolderColor={setFolderColor}
-                            setDialog={setDialog}
-                            download={download}
-                            setText={setText}
-                            setRenamePhysicalFile={setRenamePhysicalFile}
-                            action={action}
-                            setDestination={setDestination}
-                            folder={folder}
-                        />
+                        <div className="border-b px-3 py-1">
+                            <label className="inline-flex items-center gap-1 text-sm">
+                                <Checkbox
+                                    data-bulk-select-all
+                                    disabled={busy || loading || !all.length}
+                                    checked={
+                                        all.length > 0 &&
+                                        selected.length === all.length
+                                    }
+                                    indeterminate={
+                                        selected.length > 0 &&
+                                        selected.length < all.length
+                                    }
+                                    onCheckedChange={(checked) =>
+                                        setSelected(checked === true ? all : [])
+                                    }
+                                />
+                                {t("Select all")}
+                            </label>
+                        </div>
                         <MediaBrowser
                             permissions={permissions}
                             view={view}
@@ -480,6 +478,27 @@ export default function Index({
                                 </Button>
                             </div>
                         )}
+                        <MediaSelectionActions
+                            selected={selected}
+                            setSelected={setSelected}
+                            actionsLabel={actionsLabel}
+                            view={view}
+                            busy={busy || loading}
+                            copyText={copyText}
+                            shareReturnFocus={shareReturnFocus}
+                            setShareType={setShareType}
+                            setShareOpen={setShareOpen}
+                            can={can}
+                            folderColors={folderColors}
+                            setFolderColor={setFolderColor}
+                            setDialog={setDialog}
+                            download={download}
+                            setText={setText}
+                            setRenamePhysicalFile={setRenamePhysicalFile}
+                            action={action}
+                            setDestination={setDestination}
+                            folder={folder}
+                        />
                     </Card>
                     {selected.length === 1 && (
                         <MediaDetails

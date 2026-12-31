@@ -1,14 +1,26 @@
-import { router } from "@inertiajs/react";
-import { Check, ImageOff, LayoutTemplate, SearchX } from "lucide-react";
+import { Link, router } from "@inertiajs/react";
+import {
+    Check,
+    ImageOff,
+    LayoutTemplate,
+    Maximize2,
+    SearchX,
+    Settings2,
+    Trash2,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { SearchInput } from "@admin/components/search-input";
 import { Badge } from "@admin/components/ui/badge";
 import { Button } from "@admin/components/ui/button";
 import { Card } from "@admin/components/ui/card";
 import { Dialog } from "@admin/components/ui/dialog";
+import {
+    DropdownMenu,
+    DropdownMenuItem,
+} from "@admin/components/ui/dropdown-menu";
 import AdminLayout from "@admin/layouts/admin-layout";
 import { useAdminTranslation } from "@admin/lib/translate";
-import { cn } from "@admin/lib/utils";
+import { normalizeSearch } from "@admin/lib/utils";
 
 type Theme = {
     slug: string;
@@ -23,47 +35,50 @@ type Theme = {
 
 function ThemePreview({
     theme,
-    className,
+    onPreview,
 }: {
     theme: Theme;
-    className?: string;
+    onPreview: () => void;
 }) {
     const t = useAdminTranslation();
     const [failedSource, setFailedSource] = useState<string | null>(null);
     const hasPreview =
-        !!theme.screenshot &&
+        theme.screenshot &&
         failedSource !== theme.screenshot &&
         !/\/vendor\/core\/core\/base\/images\/placeholder\.png(?:\?|$)/.test(
             theme.screenshot,
         );
 
+    if (!hasPreview) {
+        return (
+            <div className="flex aspect-[16/10] flex-col items-center justify-center gap-1.5 rounded-md border bg-muted/30 px-2 text-center text-muted-foreground">
+                <ImageOff aria-hidden="true" className="size-5" />
+                <span className="sr-only text-xs sm:not-sr-only">
+                    {t("No screenshot available")}
+                </span>
+            </div>
+        );
+    }
+
     return (
-        <div
-            className={cn(
-                "relative flex aspect-[16/10] items-center justify-center overflow-hidden bg-muted/60",
-                theme.active && !hasPreview && "max-md:aspect-[5/2]",
-                className,
-            )}
+        <Button
+            variant="ghost"
+            className="relative aspect-[16/10] h-auto w-full overflow-hidden border-border bg-muted/30 p-0 sm:h-auto"
+            aria-label={`${t("Preview")} · ${theme.name}`}
+            title={t("Preview")}
+            onClick={onPreview}
         >
-            {hasPreview ? (
-                <img
-                    src={theme.screenshot}
-                    alt=""
-                    className="size-full object-cover object-top"
-                    loading={theme.active ? "eager" : "lazy"}
-                    onError={() => setFailedSource(theme.screenshot)}
-                />
-            ) : (
-                <div className="flex flex-col items-center gap-3 px-5 text-center text-muted-foreground">
-                    <div className="flex size-14 items-center justify-center rounded-2xl border border-border/80 bg-card shadow-sm">
-                        <ImageOff aria-hidden="true" className="size-6" />
-                    </div>
-                    <span className="text-xs font-medium">
-                        {t("No screenshot available")}
-                    </span>
-                </div>
-            )}
-        </div>
+            <img
+                src={theme.screenshot}
+                alt=""
+                className="size-full object-cover object-top"
+                loading={theme.active ? "eager" : "lazy"}
+                onError={() => setFailedSource(theme.screenshot)}
+            />
+            <span className="absolute end-1 bottom-1 grid size-6 place-items-center rounded-sm border bg-card text-foreground sm:end-1.5 sm:bottom-1.5">
+                <Maximize2 aria-hidden="true" className="size-3" />
+            </span>
+        </Button>
     );
 }
 
@@ -71,23 +86,47 @@ function ThemeMetadata({ theme }: { theme: Theme }) {
     const t = useAdminTranslation();
 
     return (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-            {theme.author && (
-                <span className="break-words [overflow-wrap:anywhere]">
-                    {t("Theme author")}: {theme.author}
-                </span>
-            )}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
             {theme.version && (
-                <span className="break-words [overflow-wrap:anywhere]">
+                <span>
                     {t("Version")}: {theme.version}
                 </span>
             )}
-            {theme.inherit && (
-                <span className="break-words [overflow-wrap:anywhere]">
-                    {t("Based on :name", { name: theme.inherit })}
+            {theme.author && (
+                <span>
+                    {t("Theme author")}: {theme.author}
                 </span>
             )}
+            {theme.inherit && (
+                <span>{t("Based on :name", { name: theme.inherit })}</span>
+            )}
         </div>
+    );
+}
+
+function ThemeRemoveMenu({
+    name,
+    onRemove,
+}: {
+    name: string;
+    onRemove: (trigger: HTMLButtonElement | null) => void;
+}) {
+    const t = useAdminTranslation();
+    const triggerRef = useRef<HTMLButtonElement>(null);
+
+    return (
+        <DropdownMenu
+            label={t("Actions for :name", { name })}
+            triggerRef={triggerRef}
+        >
+            <DropdownMenuItem
+                destructive
+                onSelect={() => onRemove(triggerRef.current)}
+            >
+                <Trash2 aria-hidden="true" />
+                {t("Remove")}
+            </DropdownMenuItem>
+        </DropdownMenu>
     );
 }
 
@@ -97,11 +136,12 @@ export default function Index({
     permissions,
 }: {
     themes: Theme[];
-    urls: { activate: string; remove: string };
+    urls: { activate: string; remove: string; options: string | null };
     permissions: { activate: boolean; remove: boolean };
 }) {
     const t = useAdminTranslation();
     const [query, setQuery] = useState("");
+    const [preview, setPreview] = useState<Theme | null>(null);
     const [target, setTarget] = useState<{
         theme: Theme;
         remove: boolean;
@@ -109,38 +149,30 @@ export default function Index({
     const [busy, setBusy] = useState(false);
     const cancelButton = useRef<HTMLButtonElement>(null);
     const searchInput = useRef<HTMLInputElement>(null);
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-    const visibleThemes = themes.filter((theme) =>
-        [theme.name, theme.slug, theme.author, theme.description, theme.version]
-            .join(" ")
-            .toLocaleLowerCase()
-            .includes(normalizedQuery),
-    );
-    const activeTheme = visibleThemes.find((theme) => theme.active);
-    const otherThemes = visibleThemes.filter((theme) => !theme.active);
+    const actionReturnFocus = useRef<HTMLElement>(null);
+    const normalizedQuery = normalizeSearch(query);
+    const visibleThemes = themes
+        .filter((theme) =>
+            normalizeSearch(
+                [
+                    theme.name,
+                    theme.slug,
+                    theme.author,
+                    theme.description,
+                    theme.version,
+                    theme.inherit,
+                ].join(" "),
+            ).includes(normalizedQuery),
+        )
+        .sort((first, second) => Number(second.active) - Number(first.active));
 
     return (
-        <AdminLayout title={t("Themes")}>
-            <div className="space-y-8">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-1">
-                        <p className="text-sm text-muted-foreground">
-                            {t(
-                                "Choose and manage the appearance of your website.",
-                            )}
-                        </p>
-                        <p
-                            role="status"
-                            className="text-xs text-muted-foreground"
-                        >
-                            {t(
-                                visibleThemes.length === 1
-                                    ? ":count theme"
-                                    : ":count themes",
-                                { count: visibleThemes.length },
-                            )}
-                        </p>
-                    </div>
+        <AdminLayout
+            title={t("Themes")}
+            description={t("Choose and manage the appearance of your website.")}
+        >
+            <Card>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:px-5">
                     <SearchInput
                         ref={searchInput}
                         aria-label={t("Search themes")}
@@ -148,137 +180,105 @@ export default function Index({
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                         onClear={() => setQuery("")}
-                        className="w-full sm:max-w-xs"
+                        onKeyDown={(event) => {
+                            if (event.key === "Escape") setQuery("");
+                        }}
+                        className="w-full sm:w-80"
                     />
+                    <span
+                        role="status"
+                        className="text-sm text-muted-foreground tabular-nums"
+                    >
+                        {t(
+                            visibleThemes.length === 1
+                                ? ":count theme"
+                                : ":count themes",
+                            { count: visibleThemes.length },
+                        )}
+                    </span>
                 </div>
 
-                {activeTheme && (
-                    <section
-                        aria-labelledby="current-theme-heading"
-                        className="space-y-3"
-                    >
-                        <h2
-                            id="current-theme-heading"
-                            className="text-sm font-semibold"
-                        >
-                            {t("Current theme")}
-                        </h2>
-                        <Card className="overflow-hidden border-primary/25 shadow-sm">
-                            <div className="flex flex-col md:flex-row">
-                                <ThemePreview
-                                    theme={activeTheme}
-                                    className="w-full shrink-0 border-b md:w-72 md:border-b-0 md:border-e lg:w-80"
-                                />
-                                <div className="flex min-w-0 flex-1 flex-col justify-center gap-4 p-5 sm:p-6">
-                                    <div className="space-y-2">
-                                        <Badge
-                                            variant="success"
-                                            className="w-fit"
-                                        >
-                                            <Check
-                                                aria-hidden="true"
-                                                className="size-3"
-                                            />
-                                            {t("Active")}
-                                        </Badge>
-                                        <h3 className="break-words text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-                                            {activeTheme.name}
-                                        </h3>
-                                        <p className="text-sm text-muted-foreground">
-                                            {t(
-                                                "Currently live on your website",
-                                            )}
-                                        </p>
-                                    </div>
-                                    {activeTheme.description && (
-                                        <p className="max-w-2xl break-words text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-                                            {activeTheme.description}
-                                        </p>
-                                    )}
-                                    <ThemeMetadata theme={activeTheme} />
-                                </div>
-                            </div>
-                        </Card>
-                    </section>
-                )}
-
-                {otherThemes.length > 0 && (
-                    <section
-                        aria-labelledby="other-themes-heading"
-                        className="space-y-3"
-                    >
-                        <div className="flex items-center gap-2">
-                            <h2
-                                id="other-themes-heading"
-                                className="text-sm font-semibold"
+                {visibleThemes.length ? (
+                    <ul role="list" className="divide-y">
+                        {visibleThemes.map((theme) => (
+                            <li
+                                key={theme.slug}
+                                className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 p-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-5 sm:p-5 lg:grid-cols-[12rem_minmax(0,1fr)_auto] lg:items-center"
                             >
-                                {t("Other themes")}
-                            </h2>
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                {otherThemes.length}
-                            </span>
-                        </div>
-                        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                            {otherThemes.map((theme) => (
-                                <Card
-                                    key={theme.slug}
-                                    className="flex flex-col overflow-hidden shadow-sm"
-                                >
-                                    <ThemePreview
-                                        theme={theme}
-                                        className="border-b"
-                                    />
-                                    <div className="flex min-w-0 flex-1 flex-col gap-4 p-5">
-                                        <div className="min-w-0 flex-1 space-y-2">
-                                            <h3 className="break-words text-base font-semibold [overflow-wrap:anywhere]">
-                                                {theme.name}
-                                            </h3>
-                                            {theme.description && (
-                                                <p className="break-words text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-                                                    {theme.description}
-                                                </p>
-                                            )}
-                                        </div>
-                                        <ThemeMetadata theme={theme} />
-                                        {(permissions.activate ||
-                                            permissions.remove) && (
-                                            <div className="flex flex-wrap gap-2 border-t pt-4">
-                                                {permissions.activate && (
-                                                    <Button
-                                                        onClick={() =>
-                                                            setTarget({
-                                                                theme,
-                                                                remove: false,
-                                                            })
-                                                        }
-                                                    >
-                                                        {t("Activate")}
-                                                    </Button>
-                                                )}
-                                                {permissions.remove && (
-                                                    <Button
-                                                        variant="outline"
-                                                        onClick={() =>
-                                                            setTarget({
-                                                                theme,
-                                                                remove: true,
-                                                            })
-                                                        }
-                                                    >
-                                                        {t("Remove")}
-                                                    </Button>
-                                                )}
-                                            </div>
+                                <ThemePreview
+                                    theme={theme}
+                                    onPreview={() => setPreview(theme)}
+                                />
+                                <div className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                        <h2 className="min-w-0 text-base font-semibold tracking-tight">
+                                            {theme.name}
+                                        </h2>
+                                        {theme.active && (
+                                            <Badge variant="success">
+                                                <Check
+                                                    aria-hidden="true"
+                                                    className="size-3"
+                                                />
+                                                {t("Active")}
+                                            </Badge>
                                         )}
                                     </div>
-                                </Card>
-                            ))}
-                        </div>
-                    </section>
-                )}
-
-                {visibleThemes.length === 0 && (
-                    <Card className="flex flex-col items-center gap-3 px-5 py-12 text-center">
+                                    {theme.description && (
+                                        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                                            {theme.description}
+                                        </p>
+                                    )}
+                                    <ThemeMetadata theme={theme} />
+                                </div>
+                                {theme.active
+                                    ? urls.options && (
+                                          <div className="col-start-2 lg:col-start-auto lg:justify-self-end">
+                                              <Button variant="outline" asChild>
+                                                  <Link href={urls.options}>
+                                                      <Settings2 aria-hidden="true" />
+                                                      {t("Theme options")}
+                                                  </Link>
+                                              </Button>
+                                          </div>
+                                      )
+                                    : (permissions.activate ||
+                                          permissions.remove) && (
+                                          <div className="col-start-2 flex flex-wrap items-center gap-2 lg:col-start-auto lg:justify-self-end">
+                                              {permissions.activate && (
+                                                  <Button
+                                                      onClick={(event) => {
+                                                          actionReturnFocus.current =
+                                                              event.currentTarget;
+                                                          setTarget({
+                                                              theme,
+                                                              remove: false,
+                                                          });
+                                                      }}
+                                                  >
+                                                      {t("Activate")}
+                                                  </Button>
+                                              )}
+                                              {permissions.remove && (
+                                                  <ThemeRemoveMenu
+                                                      name={theme.name}
+                                                      onRemove={(trigger) => {
+                                                          actionReturnFocus.current =
+                                                              trigger;
+                                                          setTarget({
+                                                              theme,
+                                                              remove: true,
+                                                          });
+                                                      }}
+                                                  />
+                                              )}
+                                          </div>
+                                      )}
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
+                    <div className="flex flex-col items-center gap-3 px-5 py-12 text-center">
                         {normalizedQuery ? (
                             <SearchX
                                 aria-hidden="true"
@@ -308,16 +308,24 @@ export default function Index({
                                 {t("Clear search")}
                             </Button>
                         )}
-                    </Card>
+                    </div>
                 )}
-                {!normalizedQuery &&
-                    activeTheme &&
-                    otherThemes.length === 0 && (
-                        <p className="text-sm text-muted-foreground">
-                            {t("No other themes installed")}
-                        </p>
-                    )}
-            </div>
+            </Card>
+
+            <Dialog
+                open={!!preview}
+                onOpenChange={(open) => !open && setPreview(null)}
+                title={preview?.name ?? t("Preview")}
+                size="xl"
+            >
+                {preview && (
+                    <img
+                        src={preview.screenshot}
+                        alt={preview.name}
+                        className="mx-auto max-h-[calc(100dvh-10rem)] max-w-full rounded-md border object-contain"
+                    />
+                )}
+            </Dialog>
             <Dialog
                 open={!!target}
                 onOpenChange={(open) => !open && !busy && setTarget(null)}
@@ -325,6 +333,7 @@ export default function Index({
                 description={target?.theme.name}
                 size="sm"
                 initialFocusRef={cancelButton}
+                returnFocusRef={actionReturnFocus}
                 closeDisabled={busy}
                 footer={
                     <>
@@ -346,7 +355,11 @@ export default function Index({
                                     target.remove ? urls.remove : urls.activate,
                                     { theme: target.theme.slug },
                                     {
-                                        onSuccess: () => setTarget(null),
+                                        onSuccess: () => {
+                                            actionReturnFocus.current =
+                                                searchInput.current;
+                                            setTarget(null);
+                                        },
                                         onFinish: () => setBusy(false),
                                     },
                                 );

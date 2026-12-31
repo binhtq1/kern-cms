@@ -62,9 +62,9 @@ return [
         'light' => 'Light',
         'container_width' => [
             'title' => 'Container width',
-            'default' => 'Default',
+            'default' => 'Standard',
             'large' => 'Large',
-            'full' => 'Full',
+            'full' => 'Full width',
         ],
         'form' => [
             'admin_logo' => 'Admin logo',

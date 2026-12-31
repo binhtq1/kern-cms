@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'changes_in_progress' => 'Another plugin operation is in progress. Try again when it finishes.',
+    'deactivate_before_removing' => 'Deactivate this plugin before removing it.',
+    'circular_dependency_order' => 'The selected plugins cannot be processed because their dependencies form a cycle.',
+    'plugin_operation_failed' => 'The plugin operation could not be completed.',
+    'required_before_removing' => 'This plugin is required by active plugins: :plugins.',
     'search' => 'Search...',
     'enabled' => 'Enabled',
     'deactivated' => 'Deactivated',

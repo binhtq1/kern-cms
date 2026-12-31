@@ -435,6 +435,20 @@ class AdminMediaThemeTest extends TestCase
         }
     }
 
+    public function test_theme_list_only_exposes_options_link_with_permission(): void
+    {
+        $this->actingAs(UserFactory::new()->create(['permissions' => ['theme.index' => true]]));
+        $this->get(route('theme.index'), $this->headers())
+            ->assertOk()
+            ->assertJsonPath('component', 'Theme/Index')
+            ->assertJsonPath('props.urls.options', null);
+
+        $this->actingAs(UserFactory::new()->create(['permissions' => ['theme.index' => true, 'theme.options' => true]]));
+        $this->get(route('theme.index'), $this->headers())
+            ->assertOk()
+            ->assertJsonPath('props.urls.options', route('theme.options'));
+    }
+
     public function test_theme_options_include_ripple_and_cookie_consent_and_validate_saves(): void
     {
         $this->activateRipple();
