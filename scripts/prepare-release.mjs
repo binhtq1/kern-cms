@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { assertMemberAssets } from './assert-member-assets.mjs'
 
 const [version, destination] = process.argv.slice(2)
-const root = process.cwd()
+const root = realpathSync.native(process.cwd())
 const splitRuntime = Number(version?.split('.')[0]) > 0 || Number(version?.split('.')[1]) >= 2
 
 function fail(message) {
@@ -18,10 +18,18 @@ if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version ?? '') || !destin
 
 if (splitRuntime && !/^[a-f0-9]{40}$/.test(process.env.CORE_REFERENCE ?? '')) throw new Error('CORE_REFERENCE must identify the verified runtime commit.')
 
-const target = resolve(destination)
-if (existsSync(target)) fail(`Release directory already exists: ${target}`)
+const requestedTarget = resolve(destination)
+if (existsSync(requestedTarget)) fail(`Release directory already exists: ${requestedTarget}`)
+
+// The destination is new, so resolve symlinks through its nearest existing parent.
+let existingParent = dirname(requestedTarget)
+while (!existsSync(existingParent) && dirname(existingParent) !== existingParent) {
+    existingParent = dirname(existingParent)
+}
+const target = resolve(realpathSync.native(existingParent), relative(existingParent, requestedTarget))
 const targetPath = relative(root, target)
-if (!targetPath.startsWith(`..`) && !isAbsolute(targetPath) && !targetPath.startsWith('storage/')) {
+const outsideCheckout = targetPath === '..' || targetPath.startsWith(`..${sep}`) || isAbsolute(targetPath)
+if (!outsideCheckout && !targetPath.startsWith(`storage${sep}`)) {
     fail('Use a release directory outside the checkout or inside storage/.')
 }
 

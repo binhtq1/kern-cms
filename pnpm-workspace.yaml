@@ -4,6 +4,11 @@ packages:
   - 'platform/plugins/*'
   - 'platform/themes/*'
 
+overrides:
+  'blade-formatter>glob': ^15.0.20
+  'js-beautify@2.0.3>editorconfig': ^4.0.3
+  'js-beautify@2.0.3>glob': ^15.0.20
+
 allowBuilds:
   '@parcel/watcher': false
   core-js-pure: false

@@ -29,7 +29,7 @@
         "intervention/image": "^3.4",
         "maennchen/zipstream-php": "3.1.*",
         "yajra/laravel-datatables-buttons": "^13.0",
-        "yajra/laravel-datatables-oracle": "^13.0",
+        "yajra/laravel-datatables-oracle": "^13.3.2",
         "mews/purifier": "^3.3",
         "maatwebsite/excel": "^3.1",
         "symfony/http-client": "^7.4 || ^8.0",

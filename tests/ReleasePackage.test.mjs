@@ -121,3 +121,20 @@ test('packaging rejects destinations inside the source files', (t) => {
     assert.match(result.stderr, /outside the checkout/)
     assert.ok(!existsSync(target))
 })
+
+test('packaging checks the destination through aliases of the checkout path', (t) => {
+    const { root } = fixture(t)
+    const checkoutLink = join(dirname(root), 'checkout-link')
+    symlinkSync(root, checkoutLink, 'dir')
+    const aliases = [checkoutLink]
+    const upperCaseRoot = join(dirname(root), 'SOURCE')
+    if (existsSync(upperCaseRoot)) aliases.push(upperCaseRoot)
+
+    for (const alias of aliases) {
+        const destination = join(alias, 'public/build/admin/nested/release')
+        const result = spawnSync(process.execPath, [script, '0.1.0', destination], { cwd: root, encoding: 'utf8' })
+        assert.notEqual(result.status, 0)
+        assert.match(result.stderr, /outside the checkout/)
+        assert.ok(!existsSync(dirname(destination)))
+    }
+})
